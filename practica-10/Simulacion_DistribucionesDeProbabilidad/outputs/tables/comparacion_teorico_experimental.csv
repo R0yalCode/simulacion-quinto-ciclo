@@ -1,0 +1,10 @@
+﻿Distribución,Método de generación,Parámetros,n,Media teórica,Media experimental,Varianza teórica,Varianza experimental,Desv. estándar teórica,Desv. estándar experimental,Error absoluto media,Error absoluto varianza,Error % media,Error % varianza,Tasa de aceptación (%),Eficiencia teórica 1/M (%)
+Uniforme,Transformada inversa,"a = 2, b = 8",10000,5.000000,4.982730,3.000000,2.990567,1.732051,1.729326,0.017270,0.009433,0.345408,0.314441,No aplica,No aplica
+Beta,Aceptación-rechazo,"α = 2, β = 5",10000,0.285714,0.286796,0.025510,0.025648,0.159719,0.160149,0.001082,0.000137,0.378712,0.538601,40.637191,40.690104
+Erlang,Generación directa,"k = 4, λ = 2",10000,2.000000,1.984044,1.000000,0.972340,1.000000,0.986073,0.015956,0.027660,0.797792,2.766025,No aplica,No aplica
+Triangular,Transformada inversa,"a = 1, c = 4, b = 9",10000,4.666667,4.696698,2.722222,2.744036,1.649916,1.656513,0.030032,0.021814,0.643535,0.801330,No aplica,No aplica
+Exponencial,Transformada inversa,λ = 0.5,10000,2.000000,2.019942,4.000000,4.083851,2.000000,2.020854,0.019942,0.083851,0.997117,2.096277,No aplica,No aplica
+Gamma,Aceptación-rechazo,"α = 3.5, θ = 1.2",10000,4.200000,4.187326,5.040000,5.007373,2.244994,2.237716,0.012674,0.032627,0.301752,0.647363,91.768377,92.218714
+Poisson,Aceptación-rechazo,λ = 4,10000,4.000000,4.004300,4.000000,3.891471,2.000000,1.972681,0.004300,0.108529,0.107500,2.713234,42.03977,41.931379
+Johnson SU,Generación directa,"a = -0.5, b = 1.2, loc = 0, scale = 1",10000,0.606848,0.587500,1.874416,1.751298,1.369093,1.323366,0.019348,0.123118,3.188356,6.568358,No aplica,No aplica
+Normal,Generación directa,"μ = 50, σ = 8",10000,50.000000,50.071436,64.000000,64.629838,8.000000,8.039268,0.071436,0.629838,0.142872,0.984121,No aplica,No aplica

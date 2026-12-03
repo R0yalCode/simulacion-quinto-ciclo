@@ -1,0 +1,117 @@
+{
+  "uniforme": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "a": 2.0,
+      "b": 8.0
+    },
+    "elapsed_seconds": 4.7840000206633704e-05,
+    "acceptance_report": null
+  },
+  "beta": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "alpha": 2.0,
+      "beta": 5.0
+    },
+    "elapsed_seconds": 0.0033720520000315446,
+    "acceptance_report": {
+      "distribution": "Beta",
+      "proposal": "Uniforme(0, 1), g(x) = 1",
+      "constant_m": 2.4576,
+      "candidates": 24608,
+      "accepted": 10000,
+      "elapsed_seconds": 0.0028194940000503266,
+      "max_ratio_observed": 0.9999999999608759
+    }
+  },
+  "erlang": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "k": 4,
+      "lam": 2.0
+    },
+    "elapsed_seconds": 0.0005932240001129685,
+    "acceptance_report": null
+  },
+  "triangular": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "a": 1.0,
+      "c": 4.0,
+      "b": 9.0
+    },
+    "elapsed_seconds": 0.00011027699997612217,
+    "acceptance_report": null
+  },
+  "exponencial": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "lam": 0.5
+    },
+    "elapsed_seconds": 0.0001223140000092826,
+    "acceptance_report": null
+  },
+  "gamma": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "alpha": 3.5,
+      "theta": 1.2
+    },
+    "elapsed_seconds": 0.002265232000127071,
+    "acceptance_report": {
+      "distribution": "Gamma",
+      "proposal": "Erlang(k = 3, escala s = 1.4) por convolución",
+      "constant_m": 1.0843785977336786,
+      "candidates": 10897,
+      "accepted": 10000,
+      "elapsed_seconds": 0.0014023410001300363,
+      "max_ratio_observed": 0.9999999872918944
+    }
+  },
+  "poisson": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "lam": 4.0
+    },
+    "elapsed_seconds": 0.00212432499984061,
+    "acceptance_report": {
+      "distribution": "Poisson",
+      "proposal": "Geométrica(p = 0.2) en {0, 1, 2, ...}",
+      "constant_m": 2.384848813637263,
+      "candidates": 23787,
+      "accepted": 10000,
+      "elapsed_seconds": 0.0017588719999821478,
+      "max_ratio_observed": 1.0
+    }
+  },
+  "johnson_su": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "a": -0.5,
+      "b": 1.2,
+      "loc": 0.0,
+      "scale": 1.0
+    },
+    "elapsed_seconds": 0.0007481079999251961,
+    "acceptance_report": null
+  },
+  "normal": {
+    "seed": 42,
+    "n": 10000,
+    "parameters": {
+      "mu": 50.0,
+      "sigma": 8.0
+    },
+    "elapsed_seconds": 0.00020942899982401286,
+    "acceptance_report": null
+  }
+}

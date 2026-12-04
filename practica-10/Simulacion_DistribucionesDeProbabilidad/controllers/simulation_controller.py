@@ -1,183 +1,124 @@
-"""CONTROLADOR: generación de muestras y estado de la simulación.
-
-Guarda las muestras generadas junto con la semilla y los parámetros con que se obtuvieron.
-Una muestra es VÁLIDA mientras la semilla y los parámetros actuales sean los mismos; así el menú
-puede reutilizarla en lugar de generarla otra vez.
 """
-from __future__ import annotations
+Archivo: controllers/simulation_controller.py
 
-from dataclasses import dataclass
+Descripción:
+Guarda el estado de la simulación (semilla, tamaño de muestra, muestras generadas y
+registros de aceptación-rechazo) y coordina el modelo con la vista de gráficos:
+genera muestras, calcula estadísticas, ejecuta el experimento de convergencia y el
+caso de control del 50 %, y guarda o muestra los gráficos.
+
+Generación de números aleatorios: cada distribución usa su propio generador
+numpy.random.default_rng([semilla, índice]). Así la misma semilla reproduce exactamente
+los mismos valores, y generar una distribución sola da el mismo resultado que generarlas todas.
+
+Entradas:
+- Semilla, tamaño de muestra y carpeta de gráficos (valores iniciales en config/settings.py).
+- Claves de las distribuciones ("uniforme", "beta", ...).
+
+Salidas:
+- Muestras (arreglos de NumPy), resúmenes estadísticos (diccionarios), registros de
+  aceptación-rechazo y rutas de los gráficos PNG.
+
+Relación con otros módulos:
+- Usa models/distributions.py, models/acceptance_rejection.py, models/statistics_model.py
+  y views/graph_view.py. Lo usa controllers/menu_controller.py.
+"""
+import time
 
 import numpy as np
 
-from config.settings import SimulationSettings
-from models import (
-    AcceptanceRejectionDistribution,
-    AcceptanceRejectionReport,
-    DistributionModel,
-    SampleValidationError,
-    create_models,
-)
-from services.export_service import SessionStore
-from services.random_service import RandomService
+from config.settings import (CONTROL_CASE_PARAMETERS, CONVERGENCE_SIZES, DISTRIBUTION_PARAMETERS,
+                             GRAPHS_DIR, MAX_SAMPLE_SIZE, MAX_SEED, MIN_SAMPLE_SIZE, SAMPLE_SIZE, SEED)
+from models.acceptance_rejection import acceptance_rejection
+from models.distributions import BetaModel, create_models
+from models.statistics_model import summarize
+from views import graph_view
 
-
-@dataclass(frozen=True)
-class SampleRecord:
-    """Muestra generada y las condiciones en que se generó."""
-
-    samples: np.ndarray
-    seed: int
-    parameters: dict
-    elapsed_seconds: float
-    acceptance_report: AcceptanceRejectionReport | None = None
-
-    @property
-    def n(self) -> int:
-        return int(self.samples.size)
-
-    def metadata(self) -> dict:
-        return {
-            "seed": self.seed,
-            "n": self.n,
-            "parameters": self.parameters,
-            "elapsed_seconds": self.elapsed_seconds,
-            "acceptance_report": self.acceptance_report.to_dict() if self.acceptance_report else None,
-        }
+CONTROL_CASE_NAME = "Control 50 %: Beta(2, 1)"
 
 
 class SimulationController:
-    def __init__(self, settings: SimulationSettings | None = None, persist: bool = True) -> None:
-        self.settings = settings or SimulationSettings()
-        self.models: dict[str, DistributionModel] = create_models(self.settings.parameters)
-        self.random_service = RandomService(self.settings.seed)
-        self.store = SessionStore(self.settings.data_dir)
-        self.persist = persist
-        self._records: dict[str, SampleRecord] = {}
+    def __init__(self, seed=SEED, sample_size=SAMPLE_SIZE, graphs_dir=GRAPHS_DIR):
+        self.seed = seed
+        self.sample_size = sample_size
+        self.graphs_dir = graphs_dir
+        self.models = create_models(DISTRIBUTION_PARAMETERS)
+        self.keys = list(self.models)
+        self.samples = {}      # clave → muestras generadas en esta ejecución
+        self.reports = {}      # clave → registro de aceptación-rechazo (Beta, Gamma, Poisson)
+        self.times = {}        # clave → tiempo de generación en segundos
 
-    # ------------------------------------------------------------------ consultas
-    @property
-    def keys(self) -> list[str]:
-        return list(self.models)
+    def rng(self, index):
+        # Generador pseudoaleatorio propio de cada distribución, derivado de la semilla.
+        return np.random.default_rng([self.seed, index])
 
-    @property
-    def acceptance_rejection_keys(self) -> list[str]:
-        return [key for key, model in self.models.items() if isinstance(model, AcceptanceRejectionDistribution)]
+    # ------------------------------------------------------------ generación de muestras
+    def generate(self, key, n=None):
+        """Genera las muestras de una distribución y las guarda en memoria."""
+        start = time.perf_counter()
+        samples, report = self.models[key].generate(self.rng(self.keys.index(key)), n or self.sample_size)
+        self.times[key] = time.perf_counter() - start
+        self.samples[key] = samples
+        if report:
+            self.reports[key] = report
+        return samples
 
-    def is_valid(self, key: str, n: int | None = None) -> bool:
-        """La muestra existe y fue generada con la semilla y parámetros actuales (y n, si se indica)."""
-        record = self._records.get(key)
-        if record is None:
-            return False
-        same_conditions = record.seed == self.settings.seed and record.parameters == self.models[key].params
-        return same_conditions and (n is None or record.n == n)
+    def generate_all(self):
+        for key in self.keys:
+            self.generate(key)
 
-    def valid_records(self) -> dict[str, SampleRecord]:
-        return {key: self._records[key] for key in self.keys if self.is_valid(key)}
+    def missing_keys(self):
+        """Distribuciones sin muestras válidas para el tamaño de muestra actual."""
+        return [k for k in self.keys if k not in self.samples or self.samples[k].size != self.sample_size]
 
-    def missing_keys(self) -> list[str]:
-        return [key for key in self.keys if not self.is_valid(key)]
+    def ensure_samples(self):
+        """Genera solo las muestras que faltan (evita repetir cálculos); devuelve las claves generadas."""
+        missing = self.missing_keys()
+        for key in missing:
+            self.generate(key)
+        return missing
 
-    def all_valid(self, n: int | None = None) -> bool:
-        size = self.settings.sample_size if n is None else n
-        return all(self.is_valid(key, size) for key in self.keys)
+    def control_case(self):
+        """Aceptación-rechazo del caso de control Beta(2, 1), con M = 2 (eficiencia teórica 50 %)."""
+        f, g, sample_g, m, proposal = BetaModel(**CONTROL_CASE_PARAMETERS).envelope()
+        _, report = acceptance_rejection(self.rng(len(self.keys)), self.sample_size, f, g, sample_g, m, proposal)
+        return report
 
-    def record(self, key: str) -> SampleRecord:
-        if not self.is_valid(key):
-            raise KeyError(f"No hay muestras válidas de {self.models[key].name}.")
-        return self._records[key]
+    # ------------------------------------------------------------ estadísticas
+    def summary(self, key):
+        return summarize(self.models[key], self.samples[key])
 
-    def acceptance_reports(self) -> dict[str, AcceptanceRejectionReport]:
-        return {
-            key: record.acceptance_report
-            for key, record in self.valid_records().items()
-            if record.acceptance_report is not None
-        }
+    def convergence(self):
+        """Repite cada distribución con n = 100, 1 000, 10 000 y 100 000 (ley de los grandes números)."""
+        rows = []
+        for index, (key, model) in enumerate(self.models.items()):
+            for n in CONVERGENCE_SIZES:
+                samples, _ = model.generate(self.rng(index), n)
+                rows.append((model.name, n, summarize(model, samples)))
+        return rows
 
-    def status_text(self) -> str:
-        valid = len(self.valid_records())
-        size = f"{self.settings.sample_size:,}".replace(",", " ")
-        return f"Semilla: {self.settings.seed} | n por distribución: {size} | Muestras válidas: {valid}/{len(self.keys)}"
+    # ------------------------------------------------------------ gráficos
+    def save_graph(self, key, show=False):
+        """Guarda (y opcionalmente muestra) el gráfico de una distribución; devuelve la ruta."""
+        path = self.graphs_dir / f"{key}.png"
+        graph_view.plot_distribution(self.models[key], self.samples[key], self.summary(key), path, show)
+        return path
 
-    # ------------------------------------------------------------------ generación
-    def generate(self, key: str, n: int | None = None, save: bool = True) -> SampleRecord:
-        """Genera (siempre) la muestra de una distribución y la guarda."""
-        if key not in self.models:
-            raise KeyError(f"Distribución desconocida: {key!r}.")
-        size = self.settings.sample_size if n is None else n
-        model = self.models[key]
-        result = model.generate(self.random_service.generator(key), size)
-        record = SampleRecord(
-            samples=result.samples,
-            seed=self.settings.seed,
-            parameters=dict(model.params),
-            elapsed_seconds=result.elapsed_seconds,
-            acceptance_report=result.acceptance_report,
-        )
-        self._records[key] = record
-        if save:
-            self._save_session()
-        return record
+    # ------------------------------------------------------------ configuración
+    def set_sample_size(self, n):
+        if isinstance(n, bool) or not isinstance(n, int) or not MIN_SAMPLE_SIZE <= n <= MAX_SAMPLE_SIZE:
+            raise ValueError(f"El tamaño de muestra debe ser un entero entre {MIN_SAMPLE_SIZE} y {MAX_SAMPLE_SIZE}.")
+        self.sample_size = n
+        self.clear()
 
-    def generate_many(self, keys: list[str], n: int | None = None) -> dict[str, SampleRecord]:
-        records = {key: self.generate(key, n, save=False) for key in keys}
-        self._save_session()
-        return records
+    def set_seed(self, seed):
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= MAX_SEED:
+            raise ValueError(f"La semilla debe ser un entero entre 0 y {MAX_SEED}.")
+        self.seed = seed
+        self.clear()
 
-    def generate_all(self, n: int | None = None) -> dict[str, SampleRecord]:
-        return self.generate_many(self.keys, n)
-
-    # ------------------------------------------------------------------ configuración
-    def set_seed(self, seed: int) -> bool:
-        """Cambia la semilla; devuelve True si cambió (las muestras anteriores dejan de ser válidas)."""
-        seed = SimulationSettings.validate_seed(seed)
-        if seed == self.settings.seed:
-            return False
-        self.settings.seed = seed
-        self.random_service = RandomService(seed)
-        self._records.clear()
-        return True
-
-    def set_sample_size(self, n: int) -> bool:
-        """Cambia n; devuelve True si cambió (se descartan las muestras en memoria)."""
-        n = SimulationSettings.validate_sample_size(n)
-        if n == self.settings.sample_size:
-            return False
-        self.settings.sample_size = n
-        self._records.clear()
-        return True
-
-    # ------------------------------------------------------------------ persistencia
-    def _save_session(self) -> None:
-        if not self.persist:
-            return
-        self.store.save(
-            {key: record.samples for key, record in self._records.items()},
-            {key: record.metadata() for key, record in self._records.items()},
-        )
-
-    def load_previous_session(self) -> int:
-        """Recupera las muestras guardadas que coinciden con la semilla y parámetros actuales."""
-        if not self.persist:
-            return 0
-        samples, metadata = self.store.load()
-        loaded = 0
-        for key, values in samples.items():
-            info = metadata.get(key, {})
-            model = self.models.get(key)
-            if model is None or info.get("seed") != self.settings.seed or info.get("parameters") != model.params:
-                continue
-            try:
-                model.validate_samples(values, int(info.get("n", -1)))
-            except SampleValidationError:
-                continue
-            report = info.get("acceptance_report")
-            self._records[key] = SampleRecord(
-                samples=values,
-                seed=info["seed"],
-                parameters=info["parameters"],
-                elapsed_seconds=float(info.get("elapsed_seconds", 0.0)),
-                acceptance_report=AcceptanceRejectionReport.from_dict(report) if report else None,
-            )
-            loaded += 1
-        return loaded
+    def clear(self):
+        """Descarta las muestras: ya no corresponden a la configuración actual."""
+        self.samples.clear()
+        self.reports.clear()
+        self.times.clear()

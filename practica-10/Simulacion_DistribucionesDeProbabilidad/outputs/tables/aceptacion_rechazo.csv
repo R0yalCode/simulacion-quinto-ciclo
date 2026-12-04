@@ -1,4 +1,0 @@
-﻿Distribución,Distribución propuesta,Constante M,Candidatos generados,Aceptados,Rechazados,Tasa experimental (%),Eficiencia teórica 1/M (%),Diferencia (puntos %),Máx. f/(M·g) observado,Tiempo (s)
-Beta,"Uniforme(0, 1), g(x) = 1",2.457600,24608,10000,14608,40.637191,40.690104,-0.052913,1.000000,0.002819
-Gamma,"Erlang(k = 3, escala s = 1.4) por convolución",1.084379,10897,10000,897,91.768377,92.218714,-0.450338,1.000000,0.001402
-Poisson,"Geométrica(p = 0.2) en {0, 1, 2, ...}",2.384849,23787,10000,13787,42.039770,41.931379,0.108390,1.000000,0.001759

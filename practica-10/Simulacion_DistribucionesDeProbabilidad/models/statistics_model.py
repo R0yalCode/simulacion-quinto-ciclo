@@ -1,156 +1,83 @@
-"""Medidas estadísticas experimentales y su comparación con los valores teóricos.
-
-Fórmulas experimentales (muestra x1, ..., xn):
-    Media:               x̄  = Σxi / n
-    Varianza insesgada:  s² = Σ(xi − x̄)² / (n − 1)      → numpy con ddof = 1
-    Desviación estándar: s  = √s²
-
-Las teóricas (E[X], Var(X)) son propiedades POBLACIONALES de la distribución y vienen del modelo.
-
-Para saber si una diferencia es "grande" se compara con el error estándar del estimador:
-    EE(x̄)  = σ/√n
-    EE(s²) = σ²·√(γ2/n + 2/(n − 1))     (γ2 = curtosis en exceso; fórmula exacta para datos i.i.d.)
-y se calcula z = (experimental − teórico)/EE. Con n grande, |z| ≤ 2 ocurre aproximadamente el 95 %
-de las veces solo por azar, así que esas diferencias se explican por la fluctuación muestral.
 """
-from __future__ import annotations
+Archivo: models/statistics_model.py
 
+Descripción:
+Calcula las medidas estadísticas experimentales de una muestra y las compara con los
+valores teóricos de su distribución.
+
+    Media:                x̄  = Σxᵢ / n
+    Varianza insesgada:   s² = Σ(xᵢ − x̄)² / (n − 1)
+    Desviación estándar:  s  = √s²
+
+Para saber si una diferencia es grande se usa el error estándar (EE) del estimador:
+    EE(x̄)  = σ/√n
+    EE(s²) = σ²·√(γ2/n + 2/(n − 1))      (γ2 = curtosis en exceso de la distribución)
+y z = (experimental − teórico)/EE. Si |z| ≤ 2 la diferencia se explica por el azar.
+
+Entradas:
+- Un modelo de models/distributions.py y su arreglo de muestras.
+
+Salidas:
+- Un diccionario con media, varianza, desviación, mínimo, máximo, valores teóricos,
+  errores absolutos y porcentuales, errores estándar y valores z.
+- average_errors: error porcentual medio de la media y de la varianza para cada n
+  del experimento de convergencia.
+
+Relación con otros módulos:
+- Lo usa controllers/simulation_controller.py; views/graph_view.py dibuja sus medias.
+"""
 import math
-from dataclasses import dataclass
 
 import numpy as np
 
-from .distribution_base import DistributionModel
 
-ZERO_TOLERANCE = 1e-12
-
-
-@dataclass(frozen=True)
-class StatisticalSummary:
-    """Estadísticos experimentales y teóricos de una distribución."""
-
-    key: str
-    name: str
-    n: int
-    mean_exp: float
-    var_exp: float
-    std_exp: float
-    mean_theo: float
-    var_theo: float
-    std_theo: float
-    min_exp: float
-    max_exp: float
-    se_mean: float          # error estándar teórico de la media
-    se_var: float           # error estándar teórico de la varianza muestral
-    excess_kurtosis: float  # γ2 teórica: valores altos = colas pesadas = s² más variable
-
-    @property
-    def abs_error_mean(self) -> float:
-        return StatisticsCalculator.absolute_error(self.mean_exp, self.mean_theo)
-
-    @property
-    def abs_error_var(self) -> float:
-        return StatisticsCalculator.absolute_error(self.var_exp, self.var_theo)
-
-    @property
-    def abs_error_std(self) -> float:
-        return StatisticsCalculator.absolute_error(self.std_exp, self.std_theo)
-
-    @property
-    def pct_error_mean(self) -> float | None:
-        return StatisticsCalculator.percentage_error(self.mean_exp, self.mean_theo)
-
-    @property
-    def pct_error_var(self) -> float | None:
-        return StatisticsCalculator.percentage_error(self.var_exp, self.var_theo)
-
-    @property
-    def pct_error_std(self) -> float | None:
-        return StatisticsCalculator.percentage_error(self.std_exp, self.std_theo)
-
-    @property
-    def z_mean(self) -> float:
-        """Diferencia de la media expresada en errores estándar."""
-        return (self.mean_exp - self.mean_theo) / self.se_mean
-
-    @property
-    def z_var(self) -> float:
-        """Diferencia de la varianza expresada en errores estándar."""
-        return (self.var_exp - self.var_theo) / self.se_var
+def percent_error(experimental, theoretical):
+    """|exp − teo|/|teo|·100; None si el valor teórico es 0."""
+    if abs(theoretical) < 1e-12:
+        return None
+    return abs(experimental - theoretical) / abs(theoretical) * 100
 
 
-class StatisticsCalculator:
-    """Cálculos estadísticos usados en toda la aplicación."""
+def summarize(model, samples):
+    x = np.asarray(samples, dtype=float)
+    n = x.size
+    # La varianza muestral divide entre n − 1: se necesitan al menos 2 valores finitos.
+    if x.ndim != 1 or n < 2:
+        raise ValueError("Se necesitan al menos 2 observaciones para calcular la varianza muestral.")
+    if not np.all(np.isfinite(x)):
+        raise ValueError(f"{model.name}: la muestra contiene valores no finitos.")
 
-    @staticmethod
-    def _as_array(samples) -> np.ndarray:
-        x = np.asarray(samples, dtype=float)
-        if x.ndim != 1 or x.size < 2:
-            raise ValueError("Se necesitan al menos 2 observaciones para calcular la varianza muestral.")
-        return x
+    # Calcula el promedio de los valores generados: x̄ = Σxᵢ / n.
+    mean = float(np.sum(x) / n)
+    # Varianza muestral insesgada (divide entre n − 1, ddof = 1).
+    var = float(np.var(x, ddof=1))
+    std = math.sqrt(var)
 
-    @staticmethod
-    def sample_mean(samples) -> float:
-        x = StatisticsCalculator._as_array(samples)
-        return float(np.sum(x) / x.size)                    # x̄ = Σxi / n
+    # Valores teóricos de la distribución (fórmulas del modelo).
+    mean_theo, var_theo = model.mean(), model.variance()
+    std_theo = math.sqrt(var_theo)
 
-    @staticmethod
-    def sample_variance(samples) -> float:
-        x = StatisticsCalculator._as_array(samples)
-        return float(np.var(x, ddof=1))                     # s² = Σ(xi − x̄)² / (n − 1)
+    # Errores estándar: miden cuánto se espera que varíe el estimador solo por azar.
+    kurtosis = float(model.scipy_dist().stats(moments="k"))
+    se_mean = std_theo / math.sqrt(n)
+    se_var = var_theo * math.sqrt(kurtosis / n + 2 / (n - 1))
 
-    @staticmethod
-    def sample_std(samples) -> float:
-        return math.sqrt(StatisticsCalculator.sample_variance(samples))
+    return {
+        "n": n, "min": float(x.min()), "max": float(x.max()),
+        "mean": mean, "var": var, "std": std,
+        "mean_theo": mean_theo, "var_theo": var_theo, "std_theo": std_theo,
+        "abs_err_mean": abs(mean - mean_theo), "abs_err_var": abs(var - var_theo),
+        "pct_err_mean": percent_error(mean, mean_theo), "pct_err_var": percent_error(var, var_theo),
+        # z = diferencia expresada en errores estándar.
+        "z_mean": (mean - mean_theo) / se_mean, "z_var": (var - var_theo) / se_var,
+    }
 
-    @staticmethod
-    def absolute_error(experimental: float, theoretical: float) -> float:
-        return abs(experimental - theoretical)
 
-    @staticmethod
-    def percentage_error(experimental: float, theoretical: float) -> float | None:
-        """|exp − teo|/|teo|·100; devuelve None si el valor teórico es 0 (no tiene sentido dividir)."""
-        if abs(theoretical) < ZERO_TOLERANCE:
-            return None
-        return abs(experimental - theoretical) / abs(theoretical) * 100.0
-
-    @staticmethod
-    def standard_error_mean(std_theo: float, n: int) -> float:
-        return std_theo / math.sqrt(n)
-
-    @staticmethod
-    def standard_error_variance(var_theo: float, excess_kurtosis: float, n: int) -> float:
-        """EE(s²) = σ²·√(γ2/n + 2/(n − 1)).
-
-        Se obtiene de Var(s²) = μ4/n − σ⁴(n − 3)/(n(n − 1)) con μ4 = σ⁴(γ2 + 3).
-        Para la normal (γ2 = 0) se reduce a σ²·√(2/(n − 1)).
-        """
-        if n < 2:
-            raise ValueError("Se necesitan al menos 2 observaciones.")
-        return var_theo * math.sqrt(excess_kurtosis / n + 2.0 / (n - 1))
-
-    @classmethod
-    def summarize(cls, model: DistributionModel, samples) -> StatisticalSummary:
-        """Calcula todos los estadísticos de una muestra frente a su modelo teórico."""
-        x = cls._as_array(samples)
-        n = int(x.size)
-        mean_theo = model.theoretical_mean()
-        var_theo = model.theoretical_variance()
-        std_theo = math.sqrt(var_theo)
-        kurtosis = model.theoretical_excess_kurtosis()
-        return StatisticalSummary(
-            key=model.key,
-            name=model.name,
-            n=n,
-            mean_exp=cls.sample_mean(x),
-            var_exp=cls.sample_variance(x),
-            std_exp=cls.sample_std(x),
-            mean_theo=mean_theo,
-            var_theo=var_theo,
-            std_theo=std_theo,
-            min_exp=float(x.min()),
-            max_exp=float(x.max()),
-            se_mean=cls.standard_error_mean(std_theo, n),
-            se_var=cls.standard_error_variance(var_theo, kurtosis, n),
-            excess_kurtosis=kurtosis,
-        )
+def average_errors(rows):
+    """Error % medio de la media y de la varianza por cada n; rows = [(nombre, n, resumen), ...]."""
+    result = {}
+    for n in sorted({n for _, n, _ in rows}):
+        group = [s for _, size, s in rows if size == n and s["pct_err_mean"] is not None]
+        result[n] = (sum(s["pct_err_mean"] for s in group) / len(group),
+                     sum(s["pct_err_var"] for s in group) / len(group))
+    return result
